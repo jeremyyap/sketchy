@@ -28,6 +28,7 @@ export type ClientMessage =
   | { t: "hello"; role: "host" }
   | { t: "hello"; role: "player"; name: string }
   | { t: "start" }
+  | { t: "pick"; post: string }
   | { t: "sketch"; strokes: Stroke[] }
   | { t: "fake"; text: string }
   | { t: "vote"; option: string }
@@ -66,7 +67,9 @@ export type View = {
   /** Epoch ms when the phase ends, or null if it waits on the host. */
   deadline: number | null;
   serverNow: number;
-  /** Your own drawing prompt (players only, during drawing). */
+  /** Titles you can choose to draw (players only, during drawing). */
+  choices?: { id: string; title: string; source: string }[];
+  /** The title you picked to draw. */
   prompt?: { title: string; source: string };
   submitted?: boolean;
   /** The sketch being guessed (writing, voting, reveal). */
@@ -77,6 +80,8 @@ export type View = {
     artistName: string;
     source: string;
     strokes: Stroke[];
+    /** Other posts from the same source that the artist didn't pick, for writers to match their voice. */
+    references: { title: string; imageUrl: string }[];
   };
   yourFake?: string;
   options?: { id: string; text: string; yours: boolean }[];

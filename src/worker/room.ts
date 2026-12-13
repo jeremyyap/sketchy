@@ -75,6 +75,9 @@ export class Room extends Server<Env> {
         const batches = await fetchBatches(players);
         return this.apply({ type: "start", batches });
       }
+      case "pick":
+        asPlayer();
+        return this.apply({ type: "pick", id: connection.id, post: message.post });
       case "sketch":
         asPlayer();
         return this.apply({ type: "sketch", id: connection.id, strokes: message.strokes });

@@ -1,10 +1,14 @@
 # Sketchy
 
-A party game for 3–10 players on the same screen. Everyone gets the title of a
-real photo post from [Lemmy](https://join-lemmy.org/) and has 75 seconds to
-sketch it on their phone. Then, one sketch at a time, everyone else writes a
-fake title for it, everyone votes for the title they think is real, and the
-real photo is revealed.
+A party game for 3–10 players on the same screen. Everyone gets three titles
+of real photo posts from [Lemmy](https://join-lemmy.org/), picks one, and has
+75 seconds (picking included) to sketch it on their phone. Then, one sketch at
+a time, everyone else writes a fake title for it, everyone votes for the title
+they think is real, and the real photo is revealed.
+
+While writing, the big screen shows the sketch as a post in a feed, between the
+posts the artist didn't pick (with their photos), so writers can match the
+source's voice. Phones stay simple: everyone can see the big screen.
 
 ## Scoring
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Stroke, View } from "../shared/protocol";
 import { ErrorToast, Logo, Timer } from "./components/bits";
-import { SketchPad, SketchView } from "./components/sketch";
+import { SketchPad } from "./components/sketch";
 import { savedName, useRoom, useSecondsLeft, type RoomConnection } from "./room";
 
 export function Player({ code }: { code: string }) {
@@ -90,13 +90,14 @@ function PlayerPhase({ view, room }: { view: View; room: RoomConnection }) {
       );
 
     case "drawing":
-      if (!view.prompt) return <Panel title="Sit this one out">You joined after the drawing started.</Panel>;
+      if (!view.choices) return <Panel title="Sit this one out">You joined after the drawing started.</Panel>;
       if (view.submitted) return <Panel title="Nice!">Waiting for everyone else to finish drawing.</Panel>;
+      if (!view.prompt) return <Picker view={view} room={room} />;
       return <Drawing view={view} room={room} />;
 
     case "writing":
       if (artist) return <Panel title="That's your sketch!">Everyone is writing fake titles for it.</Panel>;
-      return <Writing key={view.artwork!.number} view={view} room={room} />;
+      return <Writing key={view.artwork!.number} room={room} yourFake={view.yourFake} />;
 
     case "voting":
       if (artist) return <Panel title="Your sketch is up">Everyone is guessing the real title.</Panel>;
@@ -153,6 +154,22 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function Picker({ view, room }: { view: View; room: RoomConnection }) {
+  return (
+    <section className="panel">
+      <h1 className="headline">Pick one to draw</h1>
+      <p className="muted">The other two go on the big screen as examples. The clock is running!</p>
+      <div className="choices">
+        {view.choices!.map((c) => (
+          <button key={c.id} className="choice" onClick={() => room.send({ t: "pick", post: c.id })}>
+            {c.title}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Drawing({ view, room }: { view: View; room: RoomConnection }) {
   const strokes = useRef<Stroke[]>([]);
   const onChange = useCallback((s: Stroke[]) => (strokes.current = s), []);
@@ -184,9 +201,9 @@ function Drawing({ view, room }: { view: View; room: RoomConnection }) {
   );
 }
 
-function Writing({ view, room }: { view: View; room: RoomConnection }) {
-  const [text, setText] = useState(view.yourFake ?? "");
-  const [editing, setEditing] = useState(!view.yourFake);
+function Writing({ room, yourFake }: { room: RoomConnection; yourFake?: string }) {
+  const [text, setText] = useState(yourFake ?? "");
+  const [editing, setEditing] = useState(!yourFake);
 
   // The server confirms by echoing the fake back; an error keeps the form open.
   useEffect(() => {
@@ -200,41 +217,32 @@ function Writing({ view, room }: { view: View; room: RoomConnection }) {
     setEditing(false);
   };
 
+  if (!editing && yourFake) {
+    return (
+      <Panel title="Sent!">
+        <p>“{yourFake}”</p>
+        <button className="button button--quiet" onClick={() => setEditing(true)}>
+          Change it
+        </button>
+      </Panel>
+    );
+  }
+
   return (
-    <section className="panel">
-      <div className="frame frame--small">
-        <SketchView strokes={view.artwork!.strokes} />
-      </div>
-      <p className="muted">
-        {view.artwork!.artistName} drew a post from {view.artwork!.source}.
-      </p>
-      {editing || !view.yourFake ? (
-        <form onSubmit={submit} className="stack">
-          <label className="headline headline--small" htmlFor="fake">
-            Write a title that could be real
-          </label>
-          <textarea
-            id="fake"
-            className="input"
-            value={text}
-            maxLength={100}
-            rows={2}
-            autoFocus
-            onChange={(e) => setText(e.target.value)}
-          />
-          <button className="button button--big" disabled={!text.trim()}>
-            Send
-          </button>
-        </form>
-      ) : (
-        <div className="stack">
-          <p className="lead">“{view.yourFake}”</p>
-          <p className="muted">Sent. Waiting for the others.</p>
-          <button className="button button--quiet" onClick={() => setEditing(true)}>
-            Change it
-          </button>
-        </div>
-      )}
-    </section>
+    <form className="panel" onSubmit={submit}>
+      <h1 className="headline">Write a fake title</h1>
+      <p className="muted">Look at the big screen. Make it sound like the real posts around the sketch.</p>
+      <textarea
+        className="input"
+        value={text}
+        maxLength={100}
+        rows={3}
+        autoFocus
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="button button--big" disabled={!text.trim()}>
+        Send
+      </button>
+    </form>
   );
 }

@@ -1,8 +1,8 @@
 // The rules of Sketchy, with no platform code: the room server feeds actions in
 // and sends each client the view this module builds for it.
 //
-// A game: every player gets a different real post title and sketches it at
-// the same time. Then, one sketch at a time, everyone except the artist writes
+// A game: every player picks one of a few real post titles from their own
+// source and sketches it, all at the same time. Then, one sketch at a time, everyone except the artist writes
 // a fake title for it, everyone except the artist votes for the title they
 // think is real, and the real photo is revealed.
 
@@ -14,6 +14,8 @@ export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 10;
 export const MIN_OPTIONS = 4;
 export const MAX_DECOYS = 2;
+/** Titles a player chooses between before drawing. The ones not picked are shown to writers as references. */
+export const CHOICES = 3;
 
 export const DURATIONS = {
   drawing: 75_000,
@@ -44,7 +46,13 @@ export type Player = { id: string; name: string; score: number; connected: boole
 /** Posts fetched from one source for one game, in the order the room wants sources dealt. */
 export type Batch = { source: string; posts: Post[] };
 
-type Artwork = { artistId: string; post: Post; strokes: Stroke[] };
+type Artwork = {
+  artistId: string;
+  post: Post;
+  /** The titles the artist didn't pick: shown around the sketch so writers get the source's voice. */
+  references: Post[];
+  strokes: Stroke[];
+};
 type Option = { id: string; text: string; kind: "real" | "fake" | "decoy"; authorIds: string[] };
 
 export type GameState = {
@@ -52,8 +60,10 @@ export type GameState = {
   phase: Phase;
   players: Player[];
   deadline: number | null;
-  /** Drawing prompt for each player, by id. */
-  prompts: Record<string, Post>;
+  /** Titles each player can choose to draw, by player id. All from one source when it can. */
+  choices: Record<string, Post[]>;
+  /** The post each player picked, by player id. */
+  picks: Record<string, string>;
   sketches: Record<string, Stroke[]>;
   artworks: Artwork[];
   index: number;
@@ -73,6 +83,7 @@ export type Action =
   | { type: "connect"; id: string }
   | { type: "disconnect"; id: string }
   | { type: "start"; batches: Batch[] }
+  | { type: "pick"; id: string; post: string }
   | { type: "sketch"; id: string; strokes: unknown }
   | { type: "fake"; id: string; text: string }
   | { type: "vote"; id: string; option: string }
@@ -91,7 +102,8 @@ export function newGame(code: string): GameState {
     phase: "lobby",
     players: [],
     deadline: null,
-    prompts: {},
+    choices: {},
+    picks: {},
     sketches: {},
     artworks: [],
     index: 0,
@@ -142,6 +154,9 @@ export function reduce(previous: GameState, action: Action, ctx: Context): GameS
     }
     case "start":
       start(state, action.batches, ctx);
+      break;
+    case "pick":
+      pick(state, action.id, action.post);
       break;
     case "sketch":
       submitSketch(state, action.id, action.strokes);
@@ -219,25 +234,43 @@ function start(state: GameState, batches: Batch[], ctx: Context) {
     .filter((deck) => deck.length > 0);
   if (decks.length === 0) throw new RuleError("Couldn't reach any prompt sources. Try again in a moment.");
 
-  // Deal round-robin so players get different sources while there are enough.
-  const prompts: Record<string, Post> = {};
+  // Deal one title each, round-robin, so players get different sources while
+  // there are enough. Then top everyone up to CHOICES from their own source,
+  // so the titles they don't pick read in the same voice as the one they do.
+  const choices: Record<string, Post[]> = {};
+  const deckOf: Record<string, Post[]> = {};
   players.forEach((player, i) => {
     for (let k = 0; k < decks.length; k++) {
-      const post = decks[(i + k) % decks.length].shift();
+      const deck = decks[(i + k) % decks.length];
+      const post = deck.shift();
       if (post) {
-        prompts[player.id] = post;
+        choices[player.id] = [post];
+        deckOf[player.id] = deck;
         return;
       }
     }
   });
-  if (Object.keys(prompts).length < players.length) {
+  if (Object.keys(choices).length < players.length) {
     throw new RuleError("Not enough posts to play right now. Try again in a moment.");
+  }
+  for (let round = 1; round < CHOICES; round++) {
+    for (const player of players) {
+      const post = deckOf[player.id].shift();
+      if (post) choices[player.id].push(post);
+    }
   }
 
   state.players = state.players.filter((p) => p.connected).map((p) => ({ ...p, score: 0 }));
-  state.prompts = prompts;
+  state.choices = choices;
+  // With only one title there's nothing to choose.
+  state.picks = Object.fromEntries(
+    Object.entries(choices)
+      .filter(([, posts]) => posts.length === 1)
+      .map(([id, posts]) => [id, posts[0].id]),
+  );
+  // Leftovers become decoys. Every dealt title is used up: the unpicked ones are shown to everyone.
   state.spare = decks.flat();
-  state.usedPostIds.push(...Object.values(prompts).map((p) => p.id));
+  state.usedPostIds.push(...Object.values(choices).flat().map((p) => p.id));
   state.sketches = {};
   state.artworks = [];
   state.index = 0;
@@ -245,9 +278,22 @@ function start(state: GameState, batches: Batch[], ctx: Context) {
   state.deadline = ctx.now + DURATIONS.drawing;
 }
 
+function pickedPost(state: GameState, id: string): Post | undefined {
+  return state.choices[id]?.find((p) => p.id === state.picks[id]);
+}
+
+function pick(state: GameState, id: string, postId: string) {
+  if (state.phase !== "drawing") throw new RuleError("Drawing time is over.");
+  if (!state.choices[id]) throw new RuleError("You're not drawing in this game.");
+  if (state.picks[id]) throw new RuleError("You've already picked a title.");
+  if (!state.choices[id].some((p) => p.id === postId)) throw new RuleError("That title isn't one of your choices.");
+  state.picks[id] = postId;
+}
+
 function submitSketch(state: GameState, id: string, raw: unknown) {
   if (state.phase !== "drawing") throw new RuleError("Drawing time is over.");
-  if (!state.prompts[id]) throw new RuleError("You're not drawing in this game.");
+  if (!state.choices[id]) throw new RuleError("You're not drawing in this game.");
+  if (!state.picks[id]) throw new RuleError("Pick a title to draw first.");
   state.sketches[id] = cleanStrokes(raw);
 }
 
@@ -314,7 +360,7 @@ function waitingOn(state: GameState): Player[] {
   const connected = state.players.filter((p) => p.connected);
   switch (state.phase) {
     case "drawing":
-      return connected.filter((p) => state.prompts[p.id] && !state.sketches[p.id]);
+      return connected.filter((p) => state.choices[p.id] && !state.sketches[p.id]);
     case "writing":
       return connected.filter((p) => p.id !== current(state).artistId && !state.fakes[p.id]);
     case "voting":
@@ -334,8 +380,13 @@ function advance(state: GameState, ctx: Context) {
   switch (state.phase) {
     case "drawing": {
       const drawn = state.players
-        .filter((p) => state.prompts[p.id] && (state.sketches[p.id]?.length ?? 0) > 0)
-        .map((p) => ({ artistId: p.id, post: state.prompts[p.id], strokes: state.sketches[p.id] }));
+        .filter((p) => pickedPost(state, p.id) && (state.sketches[p.id]?.length ?? 0) > 0)
+        .map((p) => ({
+          artistId: p.id,
+          post: pickedPost(state, p.id)!,
+          references: state.choices[p.id].filter((post) => post.id !== state.picks[p.id]),
+          strokes: state.sketches[p.id],
+        }));
       state.artworks = shuffle(drawn, ctx.random);
       state.sketches = {};
       if (state.artworks.length === 0) return finish(state);
@@ -441,7 +492,7 @@ export function viewFor(state: GameState, viewer: { id: string; role: Role }, no
   const players: PlayerSummary[] = state.players.map((p) => {
     const active =
       state.phase === "drawing"
-        ? Boolean(state.prompts[p.id])
+        ? Boolean(state.choices[p.id])
         : state.phase === "writing" || state.phase === "voting"
           ? p.id !== artwork?.artistId
           : true;
@@ -459,9 +510,10 @@ export function viewFor(state: GameState, viewer: { id: string; role: Role }, no
     serverNow: now,
   };
 
-  if (state.phase === "drawing" && me && state.prompts[me.id]) {
-    const post = state.prompts[me.id];
-    view.prompt = { title: post.title, source: post.source };
+  if (state.phase === "drawing" && me && state.choices[me.id]) {
+    view.choices = state.choices[me.id].map((p) => ({ id: p.id, title: p.title, source: p.source }));
+    const post = pickedPost(state, me.id);
+    if (post) view.prompt = { title: post.title, source: post.source };
     view.submitted = Boolean(state.sketches[me.id]);
   }
 
@@ -473,6 +525,7 @@ export function viewFor(state: GameState, viewer: { id: string; role: Role }, no
       artistName: nameOf(artwork.artistId),
       source: artwork.post.source,
       strokes: artwork.strokes,
+      references: artwork.references.map((p) => ({ title: p.title, imageUrl: p.imageUrl })),
     };
   }
 

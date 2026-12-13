@@ -4,6 +4,7 @@
 import { useMemo } from "react";
 import type { View } from "../shared/protocol";
 import { ErrorToast, Logo, QrCode, Roster, Timer } from "./components/bits";
+import { Feed } from "./components/feed";
 import { SketchView } from "./components/sketch";
 import { useRoom, type RoomConnection } from "./room";
 
@@ -82,6 +83,27 @@ function HostPhase({ view, room }: { view: View; room: RoomConnection }) {
       );
 
     case "writing":
+      return (
+        <section className="stage">
+          <header className="stage__head">
+            <Logo small />
+            <h1 className="headline headline--inline">What's the missing title?</h1>
+            {timer}
+          </header>
+          <p className="lead">
+            Sketch {view.artwork!.number} of {view.artwork!.total}. Write a fake title on your phone that fits in with
+            the real posts around it.
+          </p>
+          <Feed
+            source={view.artwork!.source}
+            references={view.artwork!.references}
+            strokes={view.artwork!.strokes}
+            artistName={view.artwork!.artistName}
+          />
+          <Roster players={view.players} showDone />
+        </section>
+      );
+
     case "voting":
       return (
         <section className="stage">
@@ -95,27 +117,18 @@ function HostPhase({ view, room }: { view: View; room: RoomConnection }) {
           </header>
           <div className="split">
             <div className="frame">
-              <SketchView strokes={view.artwork!.strokes} replay={view.phase === "writing"} />
+              <SketchView strokes={view.artwork!.strokes} />
             </div>
             <div className="split__side">
-              {view.phase === "writing" ? (
-                <>
-                  <h1 className="headline">What's the real title?</h1>
-                  <p className="lead">Write a fake title on your phone that could fool everyone.</p>
-                </>
-              ) : (
-                <>
-                  <h1 className="headline">Which one is real?</h1>
-                  <ol className="options">
-                    {view.options!.map((o) => (
-                      <li key={o.id} className="option">
-                        <span className="option__letter">{o.id.toUpperCase()}</span>
-                        {o.text}
-                      </li>
-                    ))}
-                  </ol>
-                </>
-              )}
+              <h1 className="headline">Which one is real?</h1>
+              <ol className="options">
+                {view.options!.map((o) => (
+                  <li key={o.id} className="option">
+                    <span className="option__letter">{o.id.toUpperCase()}</span>
+                    {o.text}
+                  </li>
+                ))}
+              </ol>
               <Roster players={view.players} showDone />
             </div>
           </div>

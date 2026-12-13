@@ -16,7 +16,7 @@ import {
 const WORDS = ["apple", "banana", "cherry", "damson", "elder", "fig", "grape", "hazel"];
 
 /** A batch of distinct posts from one source. */
-function batch(source: string, count = 4): Batch {
+function batch(source: string, count = 6): Batch {
   const posts: Post[] = Array.from({ length: count }, (_, i) => ({
     id: `${source}/${i}`,
     title: `${source} photo of a ${WORDS[i]} tree`,
@@ -45,9 +45,15 @@ function started(names?: string[]) {
   return play([{ type: "start", batches }], lobby(names));
 }
 
+/** Every player picks their first choice. */
+function picked(names?: string[]) {
+  const s = started(names);
+  return play(s.players.map((p) => ({ type: "pick", id: p.id, post: s.choices[p.id][0].id })), s);
+}
+
 /** Everyone draws; returns the state at the first writing phase. */
 function drawn(names?: string[]) {
-  const s = started(names);
+  const s = picked(names);
   return play(s.players.map((p) => ({ type: "sketch", id: p.id, strokes: line })), s);
 }
 
@@ -71,30 +77,74 @@ describe("lobby", () => {
 describe("dealing sources", () => {
   it("gives every player a different source when there are enough", () => {
     const s = started();
-    expect(new Set(Object.values(s.prompts).map((p) => p.source)).size).toBe(3);
+    expect(new Set(Object.values(s.choices).map((c) => c[0].source)).size).toBe(3);
     expect(s.phase).toBe("drawing");
+  });
+
+  it("deals three choices, all from the player's own source", () => {
+    const s = started();
+    for (const choices of Object.values(s.choices)) {
+      expect(choices).toHaveLength(3);
+      expect(new Set(choices.map((p) => p.source)).size).toBe(1);
+    }
   });
 
   it("shares sources, never posts, when there are more players than sources", () => {
     const s = play([{ type: "start", batches: batches.slice(0, 2) }], lobby(["Ana", "Ben", "Cai", "Dee", "Eve"]));
-    const prompts = Object.values(s.prompts);
-    expect(new Set(prompts.map((p) => p.id)).size).toBe(5);
-    expect(new Set(prompts.map((p) => p.source)).size).toBe(2);
+    const dealt = Object.values(s.choices).flat();
+    expect(new Set(dealt.map((p) => p.id)).size).toBe(dealt.length);
+    expect(new Set(dealt.map((p) => p.source)).size).toBe(2);
   });
 
-  it("falls back to other sources when one runs out", () => {
-    const tiny = batch("tiny", 1);
-    const s = play([{ type: "start", batches: [tiny, batch("pics")] }], lobby(["Ana", "Ben", "Cai", "Dee"]));
-    expect(Object.values(s.prompts)).toHaveLength(4);
+  it("deals fewer choices when a source runs short, and none to pick from one", () => {
+    const s = play([{ type: "start", batches: [batch("tiny", 1), batch("pics", 4)] }], lobby());
+    const counts = Object.values(s.choices).map((c) => c.length).sort();
+    expect(counts.reduce((a, b) => a + b)).toBe(5);
+    const single = Object.keys(s.choices).find((id) => s.choices[id].length === 1)!;
+    expect(s.picks[single]).toBe(s.choices[single][0].id);
   });
 
   it("explains when no source could be reached", () => {
     expect(() => play([{ type: "start", batches: [] }], lobby())).toThrow(/Couldn't reach/);
   });
 
-  it("keeps the leftovers as decoys and drops them when the game ends", () => {
+  it("keeps undealt posts as decoys", () => {
     const s = started();
-    expect(s.spare).toHaveLength(12 - 3);
+    expect(s.spare).toHaveLength(18 - 9);
+    const dealt = new Set(Object.values(s.choices).flat().map((p) => p.id));
+    expect(s.spare.some((p) => dealt.has(p.id))).toBe(false);
+  });
+});
+
+describe("picking", () => {
+  it("only lets a player pick one of their own choices, once", () => {
+    const s = started();
+    const [mine, other] = [s.choices.ana[1].id, s.choices.ben[0].id];
+    expect(() => play([{ type: "pick", id: "ana", post: other }], s)).toThrow(/isn't one of your choices/);
+    const after = play([{ type: "pick", id: "ana", post: mine }], s);
+    expect(after.picks.ana).toBe(mine);
+    expect(() => play([{ type: "pick", id: "ana", post: s.choices.ana[0].id }], after)).toThrow(/already picked/);
+  });
+
+  it("needs a pick before a sketch", () => {
+    expect(() => play([{ type: "sketch", id: "ana", strokes: line }], started())).toThrow(/Pick a title/);
+  });
+
+  it("puts the unpicked titles beside the sketch as references", () => {
+    const s = started();
+    const s2 = play(
+      [
+        ...s.players.map((p): Action => ({ type: "pick", id: p.id, post: s.choices[p.id][1].id })),
+        ...s.players.map((p): Action => ({ type: "sketch", id: p.id, strokes: line })),
+      ],
+      s,
+    );
+    const art = s2.artworks[0];
+    expect(art.post.id).toBe(s.choices[art.artistId][1].id);
+    expect(art.references.map((p) => p.id)).toEqual([s.choices[art.artistId][0].id, s.choices[art.artistId][2].id]);
+    const view = viewFor(s2, { id: "host", role: "host" }, 0);
+    expect(view.artwork?.references.map((r) => r.title)).toEqual(art.references.map((p) => p.title));
+    expect(JSON.stringify(view)).not.toContain(art.post.title);
   });
 });
 
@@ -106,7 +156,7 @@ describe("drawing", () => {
   });
 
   it("skips blank sketches when time runs out", () => {
-    let s = play([{ type: "sketch", id: "ana", strokes: line }], started());
+    let s = play([{ type: "sketch", id: "ana", strokes: line }], picked());
     s = play([{ type: "tick" }], s, 1_000 + DURATIONS.drawing + GRACE_MS);
     expect(s.phase).toBe("writing");
     expect(s.artworks.map((a) => a.artistId)).toEqual(["ana"]);
@@ -211,17 +261,20 @@ describe("full game", () => {
 
     const used = new Set(s.usedPostIds);
     s = play([{ type: "again" }, { type: "start", batches }], s);
-    expect(Object.values(s.prompts).every((p) => !used.has(p.id))).toBe(true);
+    expect(Object.values(s.choices).flat().every((p) => !used.has(p.id))).toBe(true);
     expect(s.players.every((p) => p.score === 0)).toBe(true);
   });
 });
 
 describe("views", () => {
-  it("only shows a player their own prompt", () => {
-    const s = started();
+  it("only shows a player their own choices and pick", () => {
+    const s = picked();
     const view = viewFor(s, { id: "ana", role: "player" }, 0);
-    expect(view.prompt?.title).toBe(s.prompts.ana.title);
-    expect(viewFor(s, { id: "host", role: "host" }, 0).prompt).toBeUndefined();
+    expect(view.choices?.map((c) => c.id)).toEqual(s.choices.ana.map((p) => p.id));
+    expect(view.prompt?.title).toBe(s.choices.ana[0].title);
+    const host = viewFor(s, { id: "host", role: "host" }, 0);
+    expect(host.prompt).toBeUndefined();
+    expect(host.choices).toBeUndefined();
   });
 
   it("hides which option is real until the reveal", () => {
