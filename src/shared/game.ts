@@ -336,6 +336,7 @@ function submitFake(state: GameState, id: string, raw: string) {
   const artwork = current(state);
   if (artwork.artistId === id) throw new RuleError("You drew this one, so sit back.");
   if (!find(state, id)) throw new RuleError("You're not in this game.");
+  if (state.fakes[id]) throw new RuleError("You've already sent your title.");
   const text = tidy(String(raw ?? ""));
   if (text.length < 3) throw new RuleError("Write a bit more.");
   if (text.length > MAX_FAKE) throw new RuleError(`Keep it under ${MAX_FAKE} characters.`);

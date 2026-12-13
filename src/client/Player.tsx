@@ -202,31 +202,28 @@ function Drawing({ view, room }: { view: View; room: RoomConnection }) {
 }
 
 function Writing({ room, yourFake }: { room: RoomConnection; yourFake?: string }) {
-  const [text, setText] = useState(yourFake ?? "");
-  const [editing, setEditing] = useState(!yourFake);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
 
-  // The server confirms by echoing the fake back; an error keeps the form open.
+  // An error (say, too close to the real title) means it wasn't accepted: let them try again.
   useEffect(() => {
-    if (room.error) setEditing(true);
+    if (room.error) setSending(false);
   }, [room.error]);
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!text.trim()) return;
-    room.send({ t: "fake", text });
-    setEditing(false);
-  };
-
-  if (!editing && yourFake) {
+  if (yourFake) {
     return (
       <Panel title="Sent!">
         <p>“{yourFake}”</p>
-        <button className="button button--quiet" onClick={() => setEditing(true)}>
-          Change it
-        </button>
       </Panel>
     );
   }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!text.trim() || sending) return;
+    setSending(true);
+    room.send({ t: "fake", text });
+  };
 
   return (
     <form className="panel" onSubmit={submit}>
@@ -240,7 +237,7 @@ function Writing({ room, yourFake }: { room: RoomConnection; yourFake?: string }
         autoFocus
         onChange={(e) => setText(e.target.value)}
       />
-      <button className="button button--big" disabled={!text.trim()}>
+      <button className="button button--big" disabled={!text.trim() || sending}>
         Send
       </button>
     </form>

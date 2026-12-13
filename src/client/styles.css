@@ -324,8 +324,7 @@ a {
 }
 
 .swatch,
-.pen,
-.tool {
+.pen {
   font: inherit;
   font-weight: 750;
   height: 2.5rem;
@@ -350,15 +349,6 @@ a {
   display: block;
   background: var(--ink);
   border-radius: 50%;
-}
-
-.tool {
-  background: var(--card);
-  padding: 0 0.7rem;
-}
-
-.tool:disabled {
-  opacity: 0.4;
 }
 
 .swatch.is-on,

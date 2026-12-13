@@ -74,7 +74,7 @@ export function SketchView({ strokes, replay = false }: { strokes: Stroke[]; rep
   return <canvas ref={ref} className="sketch" />;
 }
 
-/** The drawing surface on a phone: four pens, two widths, undo and clear. */
+/** The drawing surface on a phone: four pens and two widths. */
 export function SketchPad({ onChange }: { onChange: (strokes: Stroke[]) => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
@@ -162,13 +162,6 @@ export function SketchPad({ onChange }: { onChange: (strokes: Stroke[]) => void 
             <span style={{ width: w * 0.9, height: w * 0.9 }} />
           </button>
         ))}
-        <span className="tools__gap" />
-        <button className="tool" onClick={() => setStrokes((s) => s.slice(0, -1))} disabled={!strokes.length}>
-          Undo
-        </button>
-        <button className="tool" onClick={() => setStrokes([])} disabled={!strokes.length}>
-          Clear
-        </button>
       </div>
     </div>
   );

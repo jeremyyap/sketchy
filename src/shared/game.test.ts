@@ -180,6 +180,13 @@ describe("writing and voting", () => {
     expect(() => play([{ type: "fake", id: artist, text: "Something" }], s)).toThrow(/drew this/);
   });
 
+  it("does not let a writer change their fake once sent", () => {
+    const s = drawn();
+    const writer = s.players.find((p) => p.id !== s.artworks[0].artistId)!.id;
+    const sent = play([{ type: "fake", id: writer, text: "My first idea" }], s);
+    expect(() => play([{ type: "fake", id: writer, text: "A better idea" }], sent)).toThrow(/already sent/);
+  });
+
   it("rejects a fake that matches the real title", () => {
     const s = drawn();
     const writer = s.players.find((p) => p.id !== s.artworks[0].artistId)!.id;
